@@ -12,7 +12,6 @@ https://github.com/janosh/pymatviz/blob/-/examples/mp_bimodal_e_form.ipynb
 # requires-python = ">=3.14"
 # dependencies = [
 #   "matbench-discovery",
-#   "mp-api==0.46.5",
 # ]
 #
 # [tool.uv.sources]
@@ -24,14 +23,14 @@ import os
 import pandas as pd
 import plotly.express as px
 import pymatviz as pmv
-from mp_api.client import MPRester
-from pymatgen.core import Element, Structure
+from kemio import protostructure_labels
+from kemio.elements import ATOMIC_NUMBERS
+from kemio.interop import structure_from_pymatgen_dict
 from pymatviz.enums import Key
 from tqdm import tqdm
 
 from matbench_discovery import MP_DIR, STABILITY_THRESHOLD, today
-from matbench_discovery.data import DataFiles
-from matbench_discovery.structure import prototype
+from matbench_discovery.data import DataFiles, query_mp_api
 
 os.makedirs(MP_DIR, exist_ok=True)
 potcar_spec_key = "potcar_spec"
@@ -50,8 +49,7 @@ fields = {
 
 
 # %%
-with MPRester(use_document_model=False) as mpr:
-    docs = mpr.materials.thermo.search(fields=fields, thermo_types=["GGA_GGA+U"])
+docs = query_mp_api("materials/thermo", sorted(fields), thermo_types="GGA_GGA+U")
 
 assert fields == set(docs[0]), f"missing fields: {fields - set(docs[0])}"
 print(f"{today}: {len(docs)=:,}")
@@ -76,15 +74,13 @@ df_mp_cse = pd.read_json(DataFiles.mp_computed_structure_entries.path).set_index
     Key.mat_id
 )
 
-df_mp_cse[Key.structure] = [
-    Structure.from_dict(cse[Key.structure])
+mp_structs = [
+    structure_from_pymatgen_dict(cse[Key.structure])
     for cse in tqdm(df_mp_cse.entry, desc="Hydrating structures")
 ]
-# raises if symmetry detection fails for any structure
-df_mp_cse[f"{Key.protostructure}_moyo"] = [
-    prototype.get_protostructure_label(struct)
-    for struct in tqdm(df_mp_cse.structure, desc="Calculating proto-structure labels")
-]
+df_mp_cse[f"{Key.protostructure}_moyo"] = protostructure_labels(mp_structs)
+if n_failed := df_mp_cse[f"{Key.protostructure}_moyo"].isna().sum():
+    raise ValueError(f"symmetry detection failed for {n_failed:,} MP structures")
 df_mp[f"{Key.protostructure}_moyo"] = df_mp_cse[f"{Key.protostructure}_moyo"]
 
 spg_nums = df_mp[f"{Key.protostructure}_moyo"].str.split("_").str[2].astype(int)
@@ -136,17 +132,18 @@ fig.show()
 
 # %% pull all single-element entries and filter for lowest energy per atom system for
 # each thermo type to use as elemental reference energies
-with MPRester(use_document_model=False) as mpr:
-    docs = mpr.materials.thermo.search(num_elements=1)
+elem_ref_fields = [Key.mat_id, "chemsys", "formula_pretty", e_per_atom_key]
+elem_ref_fields += ["energy_above_hull", thermo_type_key, "entries"]
+docs = query_mp_api("materials/thermo", elem_ref_fields, nelements=1)
 
 
 # %%
 df_elem_refs = pd.DataFrame(docs).set_index(Key.mat_id, drop=False)
-df_elem_refs[Key.atomic_number] = [Element(el).Z for el in df_elem_refs["chemsys"]]
+df_elem_refs[Key.atomic_number] = df_elem_refs["chemsys"].map(ATOMIC_NUMBERS)
 df_elem_refs[potcar_spec_key] = [
     ", ".join(
         potcar["titel"]  # VASP's own (misspelled) POTCAR field name
-        for potcar in next(iter(entry.values())).parameters["potcar_spec"]
+        for potcar in next(iter(entry.values()))["parameters"]["potcar_spec"]
     )
     for entry in df_elem_refs["entries"]
 ]

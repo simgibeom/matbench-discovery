@@ -43,8 +43,8 @@ def file_digest(path: str, algorithm: str = "sha256") -> str:
 
 
 @contextmanager
-def atomic_output_path(path: str) -> Generator[str]:
-    """Yield a temp sibling of path, renamed over path on success, removed on error."""
+def atomic_output_path(path: str, *, overwrite: bool = True) -> Generator[str]:
+    """Publish a temp sibling atomically, optionally requiring a new destination."""
     parent = os.path.dirname(path) or "."
     os.makedirs(parent, exist_ok=True)
     file_descriptor, temporary_path = tempfile.mkstemp(
@@ -53,7 +53,10 @@ def atomic_output_path(path: str) -> Generator[str]:
     os.close(file_descriptor)
     try:
         yield temporary_path
-        os.replace(temporary_path, path)
+        if overwrite:
+            os.replace(temporary_path, path)
+        else:
+            os.link(temporary_path, path)
     finally:
         if os.path.isfile(temporary_path):
             os.remove(temporary_path)
@@ -82,19 +85,5 @@ STABILITY_THRESHOLD = 0
 timestamp = f"{datetime.now(tz=UTC):%Y-%m-%d@%H-%M-%S}"
 today = timestamp.split("@", maxsplit=1)[0]
 
-# filter pymatgen warnings that spam the logs when e.g. applying corrections to
-# ComputedStructureEntries or using PatchedPhaseDiagram to get e_above_hull
-# and MaterialsProject2020Compatibility to get formation energies. Warnings are:
-# > No Pauling electronegativity for Ne. Setting to NaN. This has no physical meaning
-# > Failed to guess oxidation states for Entry
-# pymatgen warns with stacklevel=2, attributing Element.X's warning to its caller
-# (functools.cached_property, or user code), so that filter can't pin a module.
-for msg, category, module in {
-    ("No Pauling electronegativity for", UserWarning, ""),
-    ("Failed to guess oxidation states for Entry", UserWarning, "pymatgen"),
-    ("torch.load", FutureWarning, ""),
-    ("logm result may be inaccurate, approximate err", RuntimeWarning, ""),
-}:
-    warnings.filterwarnings(
-        action="ignore", category=category, module=module, message=msg
-    )
+# model checkpoints loaded with torch.load warn on every load
+warnings.filterwarnings(action="ignore", category=FutureWarning, message="torch.load")

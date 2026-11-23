@@ -32,19 +32,9 @@ The full set of processing steps used to curate the WBM test set from the raw da
 - apply the [`MaterialsProject2020Compatibility`](https://github.com/materialsproject/pymatgen/blob/02a4ca8aa/pymatgen/entries/compatibility.py#L823) energy correction scheme to the formation energies
 - compute energy to the Materials Project convex hull constructed from all MP `ComputedStructureEntries` queried on 2023-02-07 ([database release 2022.10.28](https://docs.materialsproject.org/changes/database-versions#v2022.10.28))
 
-> Provenance note: exact regeneration of the released
-> `e_form_per_atom_mp2020_corrected` and
-> `e_above_hull_mp2020_corrected_ppd_mp` columns depends on the `pymatgen`
-> `MaterialsProject2020Compatibility` implementation used to assign MP2020 anion
-> corrections. The released WBM summary is reproducible with 2023-era `pymatgen`
-> behavior (for example v2023.5.10, matching the data-file registry source
-> links). Newer `pymatgen` versions may assign different corrections for a small
-> number of structures with ambiguous oxidation states, which can change their
-> corrected formation energies and hull distances. See
-> [#358](https://github.com/janosh/matbench-discovery/issues/358) for details and
-> a spot-check quantifying the effect.
+> Correction note: the `e_form_per_atom_mp2020_corrected` and `e_above_hull_mp2020_corrected_ppd_mp` columns track the current `pymatgen` `MaterialsProject2020Compatibility` defaults, applied (through kemio's port of the scheme) to both the WBM entries and the MP entries spanning the convex hull, so they match the corrections applied to model predictions. Since the 2026-11-19 summary this includes [pymatgen#3803](https://github.com/materialsproject/pymatgen/pull/3803), which only assigns an anion correction to elements with oxidation state <= -1. That changed the corrections of 3,044 WBM entries (up to 0.49 eV/atom) and 329 MP hull entries relative to the 2023-12-13 summary and flipped the stability label of 605 WBM entries. See [#358](https://github.com/janosh/matbench-discovery/issues/358) for the history.
 
-Invoking the script `uv run --with-editable ".[fetch-wbm-data]" scripts/data/compile_wbm_test_set.py` will auto-download and regenerate the WBM test set files from scratch. If you find
+Run `uv run --with-editable . scripts/data/compile_wbm_test_set.py` to download the raw WBM structures and rebuild the summary. The compiler recomputes the energy corrections, formation energies, MP hull distances and unique-prototype membership. For formation energies it uses the original four-decimal elemental energies. It uses the two spglib labels and Matminer fingerprint distance from the 2023 release and verifies the resulting cohort against every published material ID. [2023 WBM reference](https://figshare.com/files/64706751). If you find
 
 - any questionable structures or data records in the released test set, or
 - inconsistencies between the files on Figshare vs the output of that script,
@@ -69,7 +59,7 @@ This approach has the downside that it can be quite expensive to compute, especi
 We adopt the procedure of determining the prototype of each crystal by looking at the Wyckoff positions of the different elements.
 This approach is a middle ground between the two approaches mentioned above in terms of cost, number of hyperparameters and ability to distinguish polymorphs.
 
-We used [`get_protostructure_label`] importable from `matbench_discovery.structure.prototype` in [`compile_wbm_test_set.py`] to get prototype labels in a modified Aflow format for each structure.
+The published cohort uses AFLOW-style labels computed with Aviary and spglib. The compiler reads those historical labels when rebuilding the benchmark. The current moyo-based `kemio.protostructure_label` can assign different space groups and Wyckoff orbits to distorted structures. [Original implementation][original-prototypes].
 Having determined the prototypes for both the MP and WBM datasets, we first removed any structures in the WBM dataset that had the same prototype as any structure in the MP dataset.
 The next filter was to drop all but the lowest energy structure for each unique prototype label remaining in the WBM dataset.
 The WBM prototypes were determined for the relaxed structures. This choice avoids inflating the metrics due to duplicates arising from different initial prototypes that fall into the same basin of attraction during relaxation.
@@ -82,8 +72,7 @@ The number of materials in each iteration of element substitution before and aft
 | **before** | 61,466 | 52,755 | 79,160 | 40,314 | 23,268 | 256,963 |
 | **after**  | 54,209 | 45,979 | 66,528 | 34,531 | 14,241 | 215,488 |
 
-[`get_protostructure_label`]: https://github.com/janosh/matbench-discovery/blob/26d3a19073d/matbench_discovery/structure/prototype.py#L104-L193
-[`compile_wbm_test_set.py`]: https://github.com/janosh/matbench-discovery/blob/eec1e22c6/data/wbm/compile_wbm_test_set.py#L587
+[original-prototypes]: https://github.com/janosh/matbench-discovery/blob/a7f693d1/data/wbm/compile_wbm_test_set.py#L587-L616
 
 ## 🔗 &thinsp; Links to WBM Files
 
@@ -109,8 +98,8 @@ The [paper itself][wbm paper] links to a discontinued site `https://tddft.org/bm
 
 materialscloud:2021.68 includes a readme file with a description of the dataset, meanings of the summary CSV columns and a Python script for loading the data.
 
-| [Materials Cloud](https://archive.materialscloud.org/record/2021.68) | [step 1](https://archive.materialscloud.org/record/file?record_id=840&filename=step_1.json.bz2) | [step 2](https://archive.materialscloud.org/record/file?record_id=840&filename=step_2.json.bz2) | [step 3](https://archive.materialscloud.org/record/file?record_id=840&filename=step_3.json.bz2) | [step 4](https://archive.materialscloud.org/record/file?record_id=840&filename=step_4.json.bz2) | [step 5](https://archive.materialscloud.org/record/file?record_id=840&filename=step_5.json.bz2) | [summary](https://archive.materialscloud.org/record/file?record_id=840&filename=summary.txt.bz2) | [readme](https://archive.materialscloud.org/record/file?record_id=840&filename=README.txt) |
-| -------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------ |
+| [Materials Cloud](https://archive.materialscloud.org/record/2021.68) | [step 1](https://archive.materialscloud.org/api/records/qp8qv-gry23/files/step_1.json.bz2/content) | [step 2](https://archive.materialscloud.org/api/records/qp8qv-gry23/files/step_2.json.bz2/content) | [step 3](https://archive.materialscloud.org/api/records/qp8qv-gry23/files/step_3.json.bz2/content) | [step 4](https://archive.materialscloud.org/api/records/qp8qv-gry23/files/step_4.json.bz2/content) | [step 5](https://archive.materialscloud.org/api/records/qp8qv-gry23/files/step_5.json.bz2/content) | [summary](https://archive.materialscloud.org/api/records/qp8qv-gry23/files/summary.txt.bz2/content) | [readme](https://archive.materialscloud.org/api/records/qp8qv-gry23/files/README.txt/content) |
+| -------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
 
 [wbm paper]: https://nature.com/articles/s41524-020-00481-6
 
@@ -157,7 +146,7 @@ These sunburst diagrams show the spacegroup distribution of MP on the left and W
 The `DataFiles` class in `matbench_discovery.data` automatically downloads and locally caches data files needed for different model training and testing tasks. For example the following code snippet shows how to download and access the WBM summary data:
 
 ```py
-from matbench_discovery.data import DataFiles, ase_atoms_from_zip
+from matbench_discovery.data import DataFiles, frames_from_zip
 import pandas as pd
 
 df_wbm = pd.read_csv(DataFiles.wbm_summary.path)
@@ -167,9 +156,11 @@ assert df_wbm.shape == (256_963, 18)
 # WBM initial structures in pymatgen JSON format
 df_init_structs = pd.read_json(DataFiles.wbm_initial_structures.path, lines=True)
 # Columns: material_id, formula_from_cse, initial_structure
-# WBM initial structures as ASE Atoms
-wbm_init_atoms = ase_atoms_from_zip(DataFiles.wbm_initial_atoms.path)
-assert len(wbm_init_atoms) == 256_963
+# WBM initial structures as kemio Structures
+wbm_init_structs = [
+    frame.structure for frame in frames_from_zip(DataFiles.wbm_initial_atoms.path)
+]
+assert len(wbm_init_structs) == 256_963
 ```
 
 `"wbm-summary"` columns:
@@ -188,7 +179,7 @@ assert len(wbm_init_atoms) == 256_963
 1. **`e_form_per_atom_uncorrected`**: Uncorrected DFT formation energy per atom in eV/atom.
 1. **`e_form_per_atom_mp2020_corrected`**: Matbench Discovery takes these as ground truth for the formation energy. The result of applying the [MP2020 energy corrections][`MaterialsProject2020Compatibility`] (latest correction scheme at time of release) to `e_form_per_atom_uncorrected`.
 1. **`e_correction_per_atom_mp2020`**: [`MaterialsProject2020Compatibility`] energy corrections in eV/atom.
-1. **`e_correction_per_atom_mp_legacy`**: Legacy [`MaterialsProjectCompatibility`] energy corrections in eV/atom. Having both old and new corrections allows updating predictions from older models like MEGNet that were trained on MP formation energies treated with the old correction scheme.
+1. **`e_correction_per_atom_mp_legacy`**: Legacy [`MaterialsProjectCompatibility`] energy corrections in eV/atom. Having both old and new corrections allows updating predictions from older models like MEGNet that were trained on MP formation energies treated with the old correction scheme. Carried over unchanged from the 2023-12-13 summary.
 1. **`e_above_hull_mp2020_corrected_ppd_mp`**: Energy above hull distances in eV/atom after applying the MP2020 correction scheme. The convex hull in question is the one spanned by all ~145k Materials Project `ComputedStructureEntries`. Matbench Discovery takes these as ground truth for material stability. Any value above 0 is assumed to be an unstable/metastable material.
 1. **`site_stats_fingerprint_init_final_norm_diff`**: The norm of the difference between the initial and final site fingerprints. This is a volume-independent measure of how much the structure changed during DFT relaxation. Uses the `matminer` [`SiteStatsFingerprint`](https://github.com/hackingmaterials/matminer/blob/33bf1120/matminer/featurizers/structure/sites.py#L21-L33) (v0.8.0).
 1. **`unique_prototype`**: Flag selecting the unique-prototype subset described above.
